@@ -107,12 +107,15 @@ def _show_window() -> None:
 
     # Show the hidden window.
     root.deiconify()
+
     # Bring the window to the front.
     root.lift()
+
     # Keep the window on top of other windows.
     root.attributes("-topmost", True)
 
     entry.delete(0, tk.END)
+
     entry.focus_force()
 
 
@@ -273,6 +276,9 @@ def on_exit(icon, item) -> None:
 #   Tkinter UI
 # ================================================
 root = tk.Tk()
+# Process initial window events before hiding the window.
+# This prevents the initial activation issue observed on Windows.
+root.update()
 root.withdraw()
 
 root.title("Text Input Helper")
