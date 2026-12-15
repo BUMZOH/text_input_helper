@@ -10,10 +10,13 @@ import time
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
-from threading import Thread
+from queue import Queue, Empty
+from threading import Event, Thread
 
 import keyboard
 import pyperclip
+import pystray
+from PIL import Image, ImageDraw, ImageFont
 
 
 # ================================================
@@ -21,6 +24,12 @@ import pyperclip
 # ================================================
 BASE_DIR = Path(__file__).resolve().parent
 PHRASES_PATH = BASE_DIR / "phrases.json"
+
+HOTKEY_MODIFIERS = ("ctrl", "shift")
+HOTKEY_TRIGGER = "space"
+HOTKEY = "+".join((*HOTKEY_MODIFIERS, HOTKEY_TRIGGER))
+HOTKEY_INTERVAL_SEC = 0.01
+QUEUE_INTERVAL_MS = 100
 
 WINDOW_WIDTH = 500
 BASE_WINDOW_HEIGHT = 160
@@ -37,6 +46,8 @@ def load_phrases(path: Path) -> list[dict]:
 
 
 PHRASES: list[dict] = load_phrases(PHRASES_PATH)
+command_queue = Queue()
+stop_event = Event()
 
 
 # ================================================
@@ -87,13 +98,11 @@ def paste_phrase(text: str) -> None:
 # ================================================
 #   Show window
 # ================================================
-def show_window() -> None:
-    """Request the Tkinter main thread to show the window."""
-    root.after(0, _show_window)
-
-
 def _show_window() -> None:
     """Show the phrase selection window."""
+    if root.state() != "withdrawn":
+        return
+
     center_window()
 
     # Show the hidden window.
@@ -194,45 +203,70 @@ def on_enter(event=None) -> None:
 #   Hotkey
 # ================================================
 def hotkey_worker() -> None:
-    """
-    Monitor Ctrl + Shift + Space.
-
-    Space is blocked before it is pressed so that the Space key
-    is not sent to the active application.
-    """
+    """Monitor the hotkey using the original polling method."""
     hotkey_pressed = False
-    space_blocked = False
+    trigger_blocked = False
 
-    while True:
-        ctrl = keyboard.is_pressed("ctrl")
-        shift = keyboard.is_pressed("shift")
+    try:
+        while not stop_event.is_set():
+            modifiers_pressed = all(
+                keyboard.is_pressed(key) for key in HOTKEY_MODIFIERS
+            )
 
-        # Block Space in advance while Ctrl + Shift are pressed.
-        if ctrl and shift:
-            if not space_blocked:
-                keyboard.block_key("space")
-                space_blocked = True
+            if modifiers_pressed:
+                # Block the trigger key before it is pressed.
+                if not trigger_blocked:
+                    keyboard.block_key(HOTKEY_TRIGGER)
+                    trigger_blocked = True
 
-            space = keyboard.is_pressed("space")
+                trigger_pressed = keyboard.is_pressed(HOTKEY_TRIGGER)
 
-            # Trigger only once while the hotkey is held down.
-            if space and not hotkey_pressed:
-                hotkey_pressed = True
-                show_window()
-
-            elif not space:
+                if trigger_pressed and not hotkey_pressed:
+                    hotkey_pressed = True
+                    command_queue.put("show")
+                elif not trigger_pressed:
+                    hotkey_pressed = False
+            else:
                 hotkey_pressed = False
 
-        else:
-            hotkey_pressed = False
+                if trigger_blocked:
+                    keyboard.unblock_key(HOTKEY_TRIGGER)
+                    trigger_blocked = False
 
-            # Restore the Space key when Ctrl + Shift are released.
-            if space_blocked:
-                keyboard.unblock_key("space")
-                space_blocked = False
+            stop_event.wait(HOTKEY_INTERVAL_SEC)
+    finally:
+        if trigger_blocked:
+            keyboard.unblock_key(HOTKEY_TRIGGER)
 
-        # Reduce CPU usage while keeping good responsiveness.
-        time.sleep(0.01)
+
+def check_queue() -> None:
+    try:
+        while True:
+            command = command_queue.get_nowait()
+            if command == "show":
+                _show_window()
+            elif command == "exit":
+                root.quit()
+                return
+    except Empty:
+        pass
+
+    root.after(QUEUE_INTERVAL_MS, check_queue)
+
+
+# ================================================
+#   System tray
+# ================================================
+def create_icon():
+    image = Image.new("RGB", (64, 64), "blue")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype("arialbd.ttf", 32)
+    draw.text((32, 32), "TXT", fill="white", font=font, anchor="mm")
+    return image
+
+
+def on_exit(icon, item) -> None:
+    command_queue.put("exit")
 
 
 # ================================================
@@ -299,36 +333,30 @@ for index, phrase in enumerate(PHRASES, start=1):
 
 
 # ================================================
-#   Start hotkey worker
-# ================================================
-thread = Thread(
-    target=hotkey_worker,
-    daemon=True,
-)
-thread.start()
-
-
-# ================================================
-#   Terminal message
-# ================================================
-print("=" * 50)
-print("  Text Input Helper")
-print("=" * 50)
-print()
-print("Text Input Helper is running.")
-print()
-print("Hotkey: Ctrl + Shift + SPACE")
-print()
-print("Press the hotkey to open the phrase selection window.")
-print()
-print("Enter 999 to edit phrases.json.")
-print()
-print("To exit the application, close this console window.")
-print()
-print("=" * 50)
-
-
-# ================================================
 #   Main loop
 # ================================================
-root.mainloop()
+def main() -> None:
+    icon = pystray.Icon(
+        name="text_input_helper",
+        icon=create_icon(),
+        title=f"Text Input Helper ({HOTKEY.upper()})",
+        menu=pystray.Menu(
+            pystray.MenuItem("終了", on_exit),
+        ),
+    )
+
+    worker = Thread(target=hotkey_worker, daemon=True)
+    worker.start()
+    try:
+        icon.run_detached()
+        root.after(QUEUE_INTERVAL_MS, check_queue)
+        root.mainloop()
+    finally:
+        stop_event.set()
+        worker.join()
+        icon.stop()
+        root.destroy()
+
+
+if __name__ == "__main__":
+    main()

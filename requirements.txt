@@ -1,2 +1,4 @@
 keyboard
 pyperclip
+pystray
+Pillow

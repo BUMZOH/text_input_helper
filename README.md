@@ -24,15 +24,17 @@ Windows用のシンプルな定型文入力補助アプリです。
 - Tkinter
 - keyboard
 - pyperclip
+- pystray
+- Pillow
 
-`keyboard` と `pyperclip` は `requirements.txt` から
+外部ライブラリは `requirements.txt` から
 インストールできます。
 
 ## ファイル構成
 
 ```text
 Text Input Helper/
-├─ app.py
+├─ app.pyw
 ├─ phrases.json
 ├─ requirements.txt
 ├─ run.bat
@@ -54,7 +56,8 @@ pip install -r requirements.txt
 `run.bat` をダブルクリックします。
 
 `run.bat` は同じフォルダにある `.venv` のPythonを使用して
-`app.py` を起動します。
+`app.pyw` を `pythonw.exe` で起動します。
+起動後はシステムトレイに青色の TXT アイコンが表示されます。
 
 ## 基本的な使い方
 
@@ -172,11 +175,16 @@ Ctrl + Shift + Space
 
 です。
 
-変更する場合は `app.py` の次の設定を変更します。
+変更する場合は `app.pyw` の次の設定を変更します。
 
 ```python
-HOTKEY = "ctrl+shift+space"
+HOTKEY_MODIFIERS = ("ctrl", "shift")
+HOTKEY_TRIGGER = "space"
 ```
+
+ホットキーは10ms周期のポーリングで検知します。修飾キーを押している間は
+トリガーキーをブロックします。修飾キーを先に押してからトリガーキーを押してください。
+非常に素早い同時押しでは入力抑制が間に合わない場合があります。
 
 ## Windowsの固定キーについて
 
@@ -191,11 +199,14 @@ Windowsでは、Shiftキーを5回連続で押すと
 
 ## 終了方法
 
-`run.bat` で起動している場合は、
-コンソールウィンドウを閉じるとアプリを終了できます。
+システムトレイの TXT アイコンを右クリックし、「終了」を選択します。
 
 選択画面右上の `X` を押した場合はアプリを終了せず、
 選択画面だけを非表示にします。
+
+## 定型文の編集
+
+選択画面で `999` を入力して Enter を押すと、メモ帳で `phrases.json` を編集できます。変更の反映にはアプリの再起動が必要です。
 
 ## 補足
 

@@ -1,6 +1,4 @@
 @echo off
-mode con: cols=54 lines=14
-title Text Input Helper
-
+REM Run the application without a persistent console.
 cd /d "%~dp0"
-".venv\Scripts\python.exe" app.py
+start "" ".venv\Scripts\pythonw.exe" app.pyw
